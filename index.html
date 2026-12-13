@@ -1559,9 +1559,30 @@ const hoje=(d=new Date())=>`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`
 function ofensiva(){let n=0;const d=new Date();if(!store.dias.includes(hoje(d)))d.setDate(d.getDate()-1);while(store.dias.includes(hoje(d))){n++;d.setDate(d.getDate()-1)}return n}
 const atual=()=>NOS.findIndex(n=>!store.feitos[n.id]);
 
+/* ---------- sons: usa a pasta sons/ se existir; senão, gera os próprios ---------- */
+const AUDIOS={},SEM={};let actx;
+// [frequência em Hz, início em s, duração em s]
+const NOTAS={inicio:[[440,0,.08],[587,.07,.12]],certo:[[740,0,.1],[1109,.09,.24]],errado:[[233,0,.16],[175,.15,.28]],
+ fim:[[494,0,.12],[622,.11,.12],[740,.22,.12],[988,.33,.18],[880,.5,.1],[988,.6,.45]],falhou:[[370,0,.18],[311,.19,.18],[262,.38,.18],[208,.57,.45]]};
+function sintetizar(n){
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ actx=actx||new AC();if(actx.state==='suspended')actx.resume();
+ const t0=actx.currentTime+.01;
+ NOTAS[n].forEach(([hz,ini,dur])=>{const o=actx.createOscillator(),g=actx.createGain();o.type=n==='errado'?'square':'triangle';o.frequency.value=hz;
+  const v=n==='errado'?.08:.22;g.gain.setValueAtTime(0,t0+ini);g.gain.linearRampToValueAtTime(v,t0+ini+.012);g.gain.exponentialRampToValueAtTime(.001,t0+ini+dur);
+  o.connect(g).connect(actx.destination);o.start(t0+ini);o.stop(t0+ini+dur+.02)});
+}
+function tocar(n){
+ if(store.mudo)return;if(SEM[n])return sintetizar(n);
+ const a=AUDIOS[n]||(AUDIOS[n]=new Audio('sons/'+n+'.wav'));a.currentTime=0;
+ const pr=a.play();if(pr)pr.catch(e=>{if(e.name!=='NotAllowedError'&&e.name!=='AbortError'){SEM[n]=1;sintetizar(n)}});
+}
+const botaoSom=()=>`<button class="b" data-som title="Ligar ou desligar o som">${store.mudo?'🔇':'🔊'}</button>`;
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-som]');if(!b)return;store.mudo=!store.mudo;save();b.textContent=store.mudo?'🔇':'🔊'});
+
 /* ---------- tela da trilha ---------- */
 function trilha(){
- const a=atual();let k=0,h=`<div class="topo"><span>🔥 ${ofensiva()} dia(s)</span><span>⭐ ${store.xp} XP</span><span>${Object.keys(store.feitos).length}/${NOS.length} lições</span><button class="b" id="extras">☰ Extras</button></div>`;
+ const a=atual();let k=0,h=`<div class="topo"><span>🔥 ${ofensiva()} dia(s)</span><span>⭐ ${store.xp} XP</span><span>${Object.keys(store.feitos).length}/${NOS.length} lições</span>${botaoSom()}<button class="b" id="extras">☰ Extras</button></div>`;
  UNIDADES.forEach((u,ui)=>{h+=`<div class="unidade"><small>${u.mod} · Unidade ${ui+1}</small><b>${u.nome}</b></div>`;
   u.nos.forEach(n=>{const i=k++,feito=store.feitos[n.id],estado=feito?'feito':i===a?'atual':'preso';
    h+=`<div class="no-linha" style="--x:${Math.round(Math.sin(i*.9)*90)}px"><button class="no ${estado}" data-n="${i}" title="${n.nome}">${feito?'✔':estado==='preso'?'🔒':n.icone}</button><div class="rot">${i===a?'<em>COMEÇAR</em> ':''}${n.nome}</div></div>`})});
@@ -1580,8 +1601,10 @@ function licao(i){
  document.body.classList.add('em-licao');
  const sair=()=>{ov.innerHTML='';ov.hidden=true;document.body.classList.remove('em-licao');window.onkeydown=null;ir('trilha')};
  ov.hidden=false;
+ tocar('inicio');
  const fim=()=>{
   const q=acertos+erros,pct=q?Math.round(100*acertos/q):100,passou=!no.prova||pct>=70;
+  tocar(passou?'fim':'falhou');
   if(passou){store.feitos[no.id]=1;store.xp+=xp;if(!store.dias.includes(hoje()))store.dias.push(hoje());save()}
   ov.innerHTML=`<div class="lc fim"><div style="font-size:60px">${passou?'🎉':'💪'}</div><h2>${passou?(no.prova?'Unidade concluída!':'Lição concluída!'):'Quase: a prova pede 70 %'}</h2><p>⭐ +${passou?xp:0} XP · 🎯 ${pct} % de acerto · 🔥 ${ofensiva()}</p><button class="b pri grande" id="ok">${passou?'Continuar':'Tentar de novo'}</button> ${passou?'':'<button class="b grande" id="volta">Voltar à trilha</button>'}</div>`;
   ov.querySelector('#ok').onclick=()=>passou?sair():licao(i);
@@ -1591,11 +1614,12 @@ function licao(i){
  const passo=()=>{
   if(p>=fila.length)return fim();
   const s=fila[p];
-  ov.innerHTML=`<div class="barra-topo"><button class="b" id="x">✕</button><div class="prog"><i style="width:${100*p/fila.length}%"></i></div><span class="mut">${p+1}/${fila.length}</span></div><div class="lc" id="corpo"></div><div class="rodape" id="rodape"></div>`;
+  ov.innerHTML=`<div class="barra-topo"><button class="b" id="x">✕</button><div class="prog"><i style="width:${100*p/fila.length}%"></i></div><span class="mut">${p+1}/${fila.length}</span>${botaoSom()}</div><div class="lc" id="corpo"></div><div class="rodape" id="rodape"></div>`;
   ov.querySelector('#x').onclick=sair;ov.scrollTop=0;
   const corpo=ov.querySelector('#corpo'),rod=ov.querySelector('#rodape');
   const seguir=(cls,msg,txt)=>{rod.className='rodape '+(cls||'');rod.innerHTML=`<div class="msg">${msg||''}</div><button class="b pri grande" id="cont">${txt||'Continuar'}</button>`;rod.querySelector('#cont').onclick=()=>{p++;passo()}};
   const resposta=(certo,msg)=>{
+   tocar(certo?'certo':'errado');
    if(certo){acertos++;xp+=s.repetida?5:10}else{erros++;if(!no.prova&&!s.repetida)fila.push({...s,repetida:true})}
    seguir(certo?'ok':'no',`<b>${certo?pick(['Certo!','Muito bem!','Isso!']):'Errou. Volta no fim da lição.'}</b><div>${msg}</div>`);
   };
@@ -1623,7 +1647,7 @@ function licao(i){
   else if(s.plot){corpo.innerHTML='<div class="mut">Desenhe: clique no nível certo de cada trecho e depois em Conferir.</div><div></div>';const box=corpo.lastElementChild;plotar(box,s.plot);
    box.addEventListener('click',e=>{if(e.target.id==='chk')seguir('','Compare com o tracejado verde.')});
    seguir('','','Pular desenho');rod.querySelector('#cont').className='b grande'}
-  else if(s.ident){corpo.innerHTML='<div></div>';identificar(corpo.firstElementChild,certo=>{certo?(acertos++,xp+=15):erros++;seguir(certo?'ok':'no',certo?'<b>Muito bem!</b>':'<b>Revise os sinais de v0 e i0.</b>')})}
+  else if(s.ident){corpo.innerHTML='<div></div>';identificar(corpo.firstElementChild,certo=>{tocar(certo?'certo':'errado');certo?(acertos++,xp+=15):erros++;seguir(certo?'ok':'no',certo?'<b>Muito bem!</b>':'<b>Revise os sinais de v0 e i0.</b>')})}
  };
  passo();
 }
