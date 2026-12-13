@@ -1572,9 +1572,24 @@ function sintetizar(n){
   const v=n==='errado'?.08:.22;g.gain.setValueAtTime(0,t0+ini);g.gain.linearRampToValueAtTime(v,t0+ini+.012);g.gain.exponentialRampToValueAtTime(.001,t0+ini+dur);
   o.connect(g).connect(actx.destination);o.start(t0+ini);o.stop(t0+ini+dur+.02)});
 }
+// sons escolhidos pelo usuário: ficam só neste aparelho (localStorage)
+const CHAVE_SONS='treino-inversores-sons';
+let MEUS={};try{MEUS=JSON.parse(localStorage.getItem(CHAVE_SONS))||{}}catch(e){}
+const qualSom=nome=>{const s=nome.toLowerCase();return /wrong|errad/.test(s)?'errado':/correct|certo/.test(s)?'certo':/complete|fim/.test(s)?'fim':/lost|life|falhou/.test(s)?'falhou':/start|inicio/.test(s)?'inicio':null};
+async function carregarSons(arquivos){
+ let n=0;for(const arq of arquivos){const k=qualSom(arq.name);if(!k)continue;
+  MEUS[k]=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(arq)});delete AUDIOS[k];delete SEM[k];n++}
+ let salvo=true;try{localStorage.setItem(CHAVE_SONS,JSON.stringify(MEUS))}catch(e){salvo=false}
+ return{n,salvo};
+}
+function escolherSons(botao){
+ const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='audio/*,.wav,.mp3,.ogg';
+ i.onchange=async()=>{const r=await carregarSons(i.files);botao.textContent=r.n?`🎵 ${r.n} som(ns) carregado(s)${r.salvo?'':' (só até fechar)'}`:'🎵 Nenhum nome reconhecido';if(r.n)tocar('certo')};
+ i.click();
+}
 function tocar(n){
  if(store.mudo)return;if(SEM[n])return sintetizar(n);
- const a=AUDIOS[n]||(AUDIOS[n]=new Audio('sons/'+n+'.wav'));a.currentTime=0;
+ const a=AUDIOS[n]||(AUDIOS[n]=new Audio(MEUS[n]||'sons/'+n+'.wav'));a.currentTime=0;
  const pr=a.play();if(pr)pr.catch(e=>{if(e.name!=='NotAllowedError'&&e.name!=='AbortError'){SEM[n]=1;sintetizar(n)}});
 }
 const botaoSom=()=>`<button class="b" data-som title="Ligar ou desligar o som">${store.mudo?'🔇':'🔊'}</button>`;
@@ -1586,7 +1601,9 @@ function trilha(){
  UNIDADES.forEach((u,ui)=>{h+=`<div class="unidade"><small>${u.mod} · Unidade ${ui+1}</small><b>${u.nome}</b></div>`;
   u.nos.forEach(n=>{const i=k++,feito=store.feitos[n.id],estado=feito?'feito':i===a?'atual':'preso';
    h+=`<div class="no-linha" style="--x:${Math.round(Math.sin(i*.9)*90)}px"><button class="no ${estado}" data-n="${i}" title="${n.nome}">${feito?'✔':estado==='preso'?'🔒':n.icone}</button><div class="rot">${i===a?'<em>COMEÇAR</em> ':''}${n.nome}</div></div>`})});
+ h+=`<p style="text-align:center;margin-top:30px"><button class="b" id="meus">🎵 ${Object.keys(MEUS).length?'Trocar meus sons':'Usar meus sons'}</button></p>`;
  main.innerHTML=h;
+ $('#meus').onclick=e=>escolherSons(e.target);
  $('#extras').onclick=()=>ir('inicio');
  main.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const i=+b.dataset.n;
   if(b.classList.contains('preso')){const r=b.parentElement.querySelector('.rot');r.innerHTML=`Termine a lição anterior. <button class="b">Pular para cá</button>`;r.querySelector('button').onclick=()=>licao(i)}
